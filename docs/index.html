@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Did the Cliff Move?</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #15181e; --ink: #e8e8e8; --ink2: #9c9c9c; --grid: #2a2e36; --accent: #f47230;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 48px; }
+  h1 { font-size: 34px; margin: 0 0 6px; }
+  p.sub { color: var(--ink2); margin: 0 0 22px; max-width: 900px; }
+  .wrap { display: grid; grid-template-columns: 1fr 300px; gap: 20px; align-items: start; }
+  svg { display: block; width: 100%; height: auto; background: var(--panel); border-radius: 8px; }
+  .cell { cursor: crosshair; }
+  .cell:hover { stroke: #fff; stroke-width: 1.5; }
+  .side { background: var(--panel); border-radius: 8px; padding: 16px 18px; min-height: 260px; }
+  .side h2 { font-size: 15px; margin: 0 0 8px; color: var(--ink2); font-weight: 600; }
+  .side .big { font-size: 26px; font-weight: 700; }
+  .side table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13.5px; }
+  .side td { padding: 3px 0; border-bottom: 1px solid var(--grid); }
+  .side td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 10px; align-items: center; color: var(--ink2); font-size: 12.5px; margin-top: 10px; }
+  .legend .bar { width: 220px; height: 10px; border-radius: 3px;
+    background: linear-gradient(90deg, #0f1115, #0e3d7e, #1b64be, #338ced, #84b9f3, #cce3fd, #ffffff); }
+  .note { color: var(--ink2); font-size: 13px; margin-top: 18px; max-width: 900px; }
+  details { margin-top: 18px; color: var(--ink2); }
+  details table { border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+  details td, details th { padding: 2px 8px; border-bottom: 1px solid var(--grid); text-align: right; }
+  details th:first-child, details td:first-child { text-align: left; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Did the cliff move?</h1>
+  <p class="sub" id="sub"></p>
+  <div class="wrap">
+    <div>
+      <svg id="chart" viewBox="0 0 860 520" role="img" aria-label="Heatmap of median solve time by solver and clause ratio"></svg>
+      <div class="legend"><span>easy</span><span class="bar"></span><span>that solver's hardest ratio</span>
+        <span style="margin-left:14px">&#9675; fitted peak, line = 95% CI</span>
+        <span style="margin-left:14px;color:var(--accent)">- - 4.267 threshold</span></div>
+    </div>
+    <aside class="side" id="side">
+      <h2>Hover a cell</h2>
+      <div style="color:var(--ink2)">Each cell is the median CPU time of one solver over 50 random 3-SAT formulas at one clause ratio. Colour is relative to that solver's own worst ratio, so the bright ridge shows <em>where</em> each solver finds formulas hardest, whatever its speed.</div>
+    </aside>
+  </div>
+  <p class="note">All ten solvers were compiled from source with one compiler and identical flags and run on one machine (AMD Ryzen 7 7735HS, one solver per core), so the differences are algorithmic. Times below 50 ms are coarse, because Windows counts CPU time in 15.6 ms ticks.</p>
+  <details><summary>Table view</summary><div id="table"></div></details>
+</main>
+<script src="data.js"></script>
+<script>
+const D = DATA, R = D.ratios, rows = D.rows;
+document.getElementById("sub").textContent =
+  `Random 3-SAT with ${D.n} variables. Each row is one solver release, oldest at the top. ` +
+  `From 2001 to 2024 the hardness peak drifted ${D.drift >= 0 ? "+" : ""}${D.drift} clauses per variable ` +
+  `(95% CI ${D.drift_ci[0]} to ${D.drift_ci[1]}): the cliff did not move.`;
+const stops = ["#0f1115", "#0e3d7e", "#1b64be", "#338ced", "#84b9f3", "#cce3fd", "#ffffff"];
+function hex(c) { return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); }
+function colour(v) { // v in [0,1] on a log scale from 0.5% to 100% of the row max
+  const t = Math.max(0, Math.min(1, (Math.log10(Math.max(v, 5e-3)) + 2.301) / 2.301)) * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(t)), f = t - i, a = hex(stops[i]), b = hex(stops[i + 1]);
+  return `rgb(${a.map((x, k) => Math.round(x + (b[k] - x) * f)).join(",")})`;
+}
+const svg = document.getElementById("chart"), NS = "http://www.w3.org/2000/svg";
+const L = 130, T = 40, W = 700, H = 440, rh = H / rows.length;
+const x0 = R[0] - 0.1, x1 = R[R.length - 1] + 0.1, X = r => L + (r - x0) / (x1 - x0) * W;
+const edges = [x0, ...R.slice(1).map((r, i) => (r + R[i]) / 2), x1];
+function el(tag, attrs, parent = svg) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+const side = document.getElementById("side");
+rows.forEach((row, i) => {
+  const mx = Math.max(...row.med);
+  R.forEach((r, j) => {
+    const c = el("rect", { x: X(edges[j]), y: T + i * rh, width: X(edges[j + 1]) - X(edges[j]) + 0.5, height: rh - 2,
+      fill: colour(row.med[j] / mx), class: "cell", tabindex: 0 });
+    const show = () => {
+      side.innerHTML = `<h2>${row.name} (${Math.floor(row.year)})</h2>
+        <div class="big">${row.med[j] < 0.05 ? "&lt; 0.05" : row.med[j].toFixed(2)} s</div>
+        <div style="color:var(--ink2)">median CPU time at ${r} clauses per variable</div>
+        <table>
+          <tr><td>middle half of formulas</td><td>${row.q1[j].toFixed(2)} to ${row.q3[j].toFixed(2)} s</td></tr>
+          <tr><td>share of its own worst ratio</td><td>${(100 * row.med[j] / mx).toFixed(1)}%</td></tr>
+          <tr><td>formulas satisfiable here</td><td>${Math.round(100 * D.psat[j])}%</td></tr>
+          <tr><td>this solver's fitted peak</td><td>${row.peak.toFixed(2)} (${row.lo.toFixed(2)} to ${row.hi.toFixed(2)})</td></tr>
+          <tr><td>time at its peak ratio</td><td>${mx.toFixed(2)} s</td></tr>
+        </table>`;
+    };
+    c.addEventListener("mouseenter", show); c.addEventListener("focus", show);
+  });
+  el("text", { x: L - 10, y: T + i * rh + rh / 2 + 4, "text-anchor": "end", fill: "#e8e8e8", "font-size": 13 }).textContent = row.name;
+  const y = T + i * rh + rh / 2 - 1;
+  el("line", { x1: X(row.lo), x2: X(row.hi), y1: y, y2: y, stroke: "#0f1115", "stroke-width": 5, "stroke-linecap": "round", "pointer-events": "none" });
+  el("line", { x1: X(row.lo), x2: X(row.hi), y1: y, y2: y, stroke: "#e8e8e8", "stroke-width": 1.6, "stroke-linecap": "round", "pointer-events": "none" });
+  el("circle", { cx: X(row.peak), cy: y, r: 4.5, fill: "#e8e8e8", stroke: "#0f1115", "stroke-width": 2, "pointer-events": "none" });
+});
+el("line", { x1: X(4.267), x2: X(4.267), y1: T - 8, y2: T + H, stroke: "#f47230", "stroke-dasharray": "5 4", "stroke-width": 1.4, "pointer-events": "none" });
+el("text", { x: X(4.267), y: T - 14, "text-anchor": "middle", fill: "#f47230", "font-size": 12 }).textContent = "4.267";
+[3, 3.5, 4, 4.5, 5, 5.5, 6].forEach(v => {
+  el("text", { x: X(v), y: T + H + 22, "text-anchor": "middle", fill: "#9c9c9c", "font-size": 12 }).textContent = v.toFixed(1);
+});
+el("text", { x: L + W / 2, y: T + H + 44, "text-anchor": "middle", fill: "#9c9c9c", "font-size": 13 }).textContent = "clauses per variable";
+let html = "<table><tr><th>solver</th>" + R.map(r => `<th>${r}</th>`).join("") + "</tr>";
+rows.forEach(row => { html += `<tr><td>${row.name}</td>` + row.med.map(v => `<td>${v.toFixed(2)}</td>`).join("") + "</tr>"; });
+document.getElementById("table").innerHTML = html + "</table><p>Median CPU seconds per cell.</p>";
+</script>
+</body>
+</html>

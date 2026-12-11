@@ -1,0 +1,14 @@
+solvers/dl/
+solvers/src/
+solvers/bin/
+scratch/
+data/industrial/
+data/gbd/
+data/*.log
+data/results/industrial_run1_raw.jsonl
+__pycache__/
+.pytest_cache/
+data/tmp/
+data/main_start.txt
+solvers/build.log
+.claude/
